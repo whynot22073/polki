@@ -472,6 +472,7 @@ namespace Polki
             var daily = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
             daily.Tick += delegate { DailySnapshot(); };
             daily.Start(); DailySnapshot();
+            After(4000, delegate { if (askAutorun) TellMark(WebMark.Exe, false); });
             After(12000, Native2.Trim); // всё нужное для запуска больше не понадобится
         }
 
@@ -620,6 +621,20 @@ namespace Polki
             if (!w.Z.AllPages && w.Z.Page != Cfg.Page) { Cfg.Page = w.Z.Page; ApplyVisibility(); }
             if (w.Cur != z) w.Select(z);
             w.EditNote();
+        }
+
+        // Автозапуск включён, а Windows каждый раз спрашивает разрешение. Сами напоминаем один раз на каждый новый файл программы
+        MarkWindow markWnd;
+        public void TellMark(string file, bool asked)
+        {
+            if (!Autostart.On() || !WebMark.On(file)) return;
+            string id = File.GetLastWriteTimeUtc(file).Ticks + "|" + file;
+            if (!asked && Cfg.MarkTold == id) return;
+            Cfg.MarkTold = id; Save();
+            if (markWnd != null) { markWnd.Activate(); return; }
+            markWnd = new MarkWindow(file);
+            markWnd.Closed += delegate { markWnd = null; };
+            markWnd.Show(); markWnd.Activate();
         }
 
         void DailySnapshot()

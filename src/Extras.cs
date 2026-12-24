@@ -890,10 +890,17 @@ namespace Polki
             Head("Общее");
             var hide = Check("Скрывать обычные значки, пока программа работает", c.HideIcons);
             var auto = Check("Запускать вместе с Windows (включается сразу)", Autostart.On());
+            // Windows спрашивает разрешение при каждом входе: строка исчезает, как только пометку сняли
+            var web = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new Thickness(20, -3, 0, 7), Foreground = Brushes.Firebrick, Visibility = Visibility.Collapsed };
+            web.Inlines.Add("При каждом входе Windows будет спрашивать разрешение. ");
+            var how = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("Как отключить")); how.Click += delegate { app.TellMark(WebMark.Exe, true); };
+            web.Inlines.Add(how); p.Children.Add(web);
+            Action warn = delegate { web.Visibility = Autostart.On() && WebMark.On(WebMark.Exe) ? Visibility.Visible : Visibility.Collapsed; };
+            warn(); Activated += delegate { warn(); };
             auto.Click += delegate
             {
                 try { if (On(auto) != Autostart.On()) Autostart.Set(On(auto)); } catch (Exception ex) { App.Log(ex); }
-                if (On(auto) == Autostart.On()) return;
+                if (On(auto) == Autostart.On()) { app.TellMark(WebMark.Exe, true); warn(); return; }
                 auto.IsChecked = Autostart.On();
                 MessageBox.Show(this, "Windows не дала изменить автозапуск. Возможно, его защищает антивирус.", "Полки");
             };
