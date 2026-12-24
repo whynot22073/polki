@@ -282,6 +282,39 @@ namespace Polki
         protected override void Dispose(bool disposing) { if (disposing) { check.Dispose(); } base.Dispose(disposing); }
     }
 
+    // ---------- Где сейчас панели задач ----------
+    static class Taskbars
+    {
+        [StructLayout(LayoutKind.Sequential)] struct BarData { public int Size; public IntPtr Wnd; public uint Msg, Edge; public Native.RECT Rc; public IntPtr Param; }
+        [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint what, ref BarData d);
+
+        static System.Drawing.Rectangle[] last = new System.Drawing.Rectangle[0];
+        static int when;
+
+        // Панель, которая прячется сама, не считаем: место под ней принадлежит столу, а выезжает она поверх всех
+        static bool Hides() { var d = new BarData(); d.Size = Marshal.SizeOf(d); return ((int)SHAppBarMessage(4, ref d) & 1) != 0; }
+
+        public static System.Drawing.Rectangle[] Now()
+        {
+            var l = new List<System.Drawing.Rectangle>();
+            if (!Hides())
+                foreach (string c in new[] { "Shell_TrayWnd", "Shell_SecondaryTrayWnd" })
+                    for (IntPtr h = IntPtr.Zero; (h = Native.FindWindowEx(IntPtr.Zero, h, c, null)) != IntPtr.Zero;)
+                    {
+                        Native.RECT r;
+                        if (Native.IsWindowVisible(h) && Native.GetWindowRect(h, out r) && r.R > r.L && r.B > r.T) l.Add(System.Drawing.Rectangle.FromLTRB(r.L, r.T, r.R, r.B));
+                    }
+            last = l.ToArray(); when = Environment.TickCount;
+            return last;
+        }
+
+        public static bool Has(int x, int y)
+        {
+            if (Environment.TickCount - when > 200) Now();
+            return last.Any(b => b.Contains(x, y));
+        }
+    }
+
     // ---------- Невидимая поверхность рабочего стола ----------
     // Пока обычные значки скрыты, мышь на пустом месте принимает она. Подслушивать мышь у проводника нельзя:
     // когда активен рабочий стол, Windows не отдаёт другим программам ни движений, ни состояния кнопки.
@@ -289,7 +322,7 @@ namespace Polki
     {
         readonly App app;
         readonly WF.Timer back = new WF.Timer { Interval = 300 };
-        bool picking, drawing;
+        bool picking, drawing, giving;
         int free;
 
         public Surface(App app)
@@ -309,9 +342,11 @@ namespace Polki
 
         // Только рабочая область, без панели задач. Окно размером ровно с экран Windows считает полноэкранной программой
         // и убирает панель под него: панель видно, а щелчки достаются этому окну
-        public void Fit() { Fit(WF.Screen.AllScreens.Select(s => Tuple.Create(s.Bounds, s.WorkingArea)).ToArray()); }
+        public void Fit() { Fit(WF.Screen.AllScreens.Select(s => Tuple.Create(s.Bounds, s.WorkingArea)).ToArray(), Taskbars.Now()); }
 
-        public void Fit(Tuple<System.Drawing.Rectangle, System.Drawing.Rectangle>[] screens)
+        // bars — где панели задач находятся на самом деле: снизу, сверху или сбоку. Программы, которые меняют панель,
+        // не всегда сообщают об этом Windows, поэтому одной рабочей области мало
+        public void Fit(Tuple<System.Drawing.Rectangle, System.Drawing.Rectangle>[] screens, System.Drawing.Rectangle[] bars)
         {
             var parts = new List<System.Drawing.Rectangle>();
             foreach (var s in screens)
@@ -323,6 +358,7 @@ namespace Polki
             System.Drawing.Rectangle all = parts.Aggregate(System.Drawing.Rectangle.Union);
             var shape = new System.Drawing.Region(System.Drawing.Rectangle.Empty);
             foreach (System.Drawing.Rectangle w in parts) shape.Union(new System.Drawing.Rectangle(w.X - all.X, w.Y - all.Y, w.Width, w.Height));
+            foreach (System.Drawing.Rectangle b in bars) shape.Exclude(new System.Drawing.Rectangle(b.X - all.X, b.Y - all.Y, b.Width, b.Height));
             System.Drawing.Region old = Region;
             Bounds = all; Region = shape;
             if (old != null) old.Dispose();
@@ -364,6 +400,12 @@ namespace Polki
             if (App.Tracing && (m.Msg >= 0x200 && m.Msg <= 0x20E || m.Msg == 0x215 || m.Msg == 0x1F || m.Msg == 0x21 || m.Msg == 8 || m.Msg == 6))
                 App.Trace("surface 0x" + m.Msg.ToString("X") + " w=0x" + m.WParam.ToInt64().ToString("X") + " l=0x" + m.LParam.ToInt64().ToString("X") + " capture=" + Capture + " fore=" + Native2.GetForegroundWindow());
             if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // не становиться активным окном
+            // Курсор над панелью задач, а мышь достаётся нам: панель только что появилась или переехала. Уступаем место до щелчка
+            if (m.Msg == 0x84 && !picking && !drawing && Taskbars.Has((short)(m.LParam.ToInt64() & 0xFFFF), (short)(m.LParam.ToInt64() >> 16 & 0xFFFF)))
+            {
+                if (!giving) { giving = true; BeginInvoke(new Action(delegate { giving = false; Fit(); })); }
+                m.Result = (IntPtr)0; return; // щелчок в этом месте не наш
+            }
             if (m.Msg == 0x46)
             {
                 var p = (Native.WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(Native.WINDOWPOS));

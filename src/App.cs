@@ -428,7 +428,7 @@ namespace Polki
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += delegate(object s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
             {
                 if (e.Category == Microsoft.Win32.UserPreferenceCategory.Desktop)
-                    Dispatcher.BeginInvoke(new Action(delegate { if (surface != null) surface.Fit(); foreach (var w in Shelves) if (w.Z.Color == -2 || w.Z.Matte) w.Look(); })); // сменились обои или место панели задач
+                    Dispatcher.BeginInvoke(new Action(delegate { AreaChanged(); foreach (var w in Shelves) if (w.Z.Color == -2 || w.Z.Matte) w.Look(); })); // сменились обои или место панели задач
                 else if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && Cfg.Theme == "auto")
                     Dispatcher.BeginInvoke(new Action(delegate { foreach (var w in Shelves) { w.Look(); w.Fill(); } }));
             };
@@ -456,6 +456,7 @@ namespace Polki
                 catch (Exception ex) { Log(ex); }
             }
 
+            AreaChanged();
             Rebuild();
             if (layoutNow) Layout();
             else if (fresh)
@@ -474,6 +475,19 @@ namespace Polki
             daily.Start(); DailySnapshot();
             After(4000, delegate { if (askAutorun) TellMark(WebMark.Exe, false); });
             After(12000, Native2.Trim); // всё нужное для запуска больше не понадобится
+        }
+
+        // Панель задач переехала или сменила размер: уступаем ей место и отодвигаем полки, которые она закрыла
+        string areas = "";
+        void AreaChanged()
+        {
+            if (surface != null) surface.Fit();
+            string now = string.Join("|", WF.Screen.AllScreens.Select(s => s.WorkingArea.ToString()));
+            if (now == areas) return;
+            bool first = areas == ""; areas = now;
+            if (first) return;
+            foreach (ZoneWindow w in Shelves) w.Place(); // сохранённое место не меняется: вернётся панель — вернутся и полки
+            ShowDots();
         }
 
         void ApplyIcons() { DesktopIcons.SetVisible(!Cfg.HideIcons && !iconsHiddenByQuick); }
