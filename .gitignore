@@ -1,0 +1,9 @@
+# собранная программа и личные данные
+/Polki.exe
+polki.json
+polki.json.*
+snapshots/
+icons.cache
+start.jit
+*.log
+*.tmp
