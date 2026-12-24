@@ -13,7 +13,9 @@ using System.Windows.Media.Imaging;
 
 [assembly: System.Reflection.AssemblyTitle("Полки")]
 [assembly: System.Reflection.AssemblyProduct("Полки")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyDescription("Органайзер рабочего стола")]
 
 namespace Polki
 {

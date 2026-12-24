@@ -854,13 +854,25 @@ namespace Polki
         public SettingsWindow(App app)
         {
             Config c = app.Cfg;
-            Title = "Полки: настройки"; Width = 520; Height = 780; MaxHeight = SystemParameters.WorkArea.Height; MinWidth = 440;
+            Title = "Полки " + App.Version + ": настройки"; Width = 520; Height = 780; MaxHeight = SystemParameters.WorkArea.Height; MinWidth = 440;
             WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            Content = new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            // «Сохранить» всегда на виду, прокручивается только список
+            var all = new DockPanel();
+            var bar = new Border { BorderBrush = SystemColors.ControlLightBrush, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(18, 10, 18, 12) };
+            var line = new DockPanel(); bar.Child = line; DockPanel.SetDock(bar, Dock.Bottom);
+            all.Children.Add(bar); all.Children.Add(new ScrollViewer { Content = p, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+            Content = all;
 
             Head("Общее");
             var hide = Check("Скрывать обычные значки, пока программа работает", c.HideIcons);
-            var auto = Check("Запускать вместе с Windows", App.Autorun());
+            var auto = Check("Запускать вместе с Windows (включается сразу)", App.Autorun());
+            auto.Click += delegate
+            {
+                try { if (On(auto) != App.Autorun()) App.ToggleAutorun(); } catch (Exception ex) { App.Log(ex); }
+                if (On(auto) == App.Autorun()) return;
+                auto.IsChecked = App.Autorun();
+                MessageBox.Show(this, "Windows не дала изменить автозапуск. Возможно, его защищает антивирус.", "Полки");
+            };
             var one = Check("Открывать одним щелчком", c.SingleClick);
             var quick = Check("Двойной щелчок по пустому рабочему столу прячет всё", c.QuickHide);
             var draw = Check("Alt + протяжка рисует полку, Ctrl + Alt + протяжка выделяет несколько", c.DrawZones);
@@ -894,7 +906,7 @@ namespace Polki
             var k3 = Key("Следующая страница", c.KeyNext);
             var k4 = Key("Предыдущая страница", c.KeyPrev);
             var err = new TextBlock { Foreground = Brushes.Firebrick, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 6), Text = app.KeyErrors };
-            p.Children.Add(err);
+            err.Margin = new Thickness(0, 0, 12, 0); err.VerticalAlignment = VerticalAlignment.Center;
             var ok = new Button { Content = "Сохранить", Padding = new Thickness(18, 5, 18, 5), HorizontalAlignment = HorizontalAlignment.Right, IsDefault = true };
             ok.Click += delegate
             {
@@ -903,13 +915,12 @@ namespace Polki
                 c.Snap = On(snap); c.Gap = int.Parse(Val(gap)); c.FitIcons = On(fit); c.PortalNav = On(nav); c.PortalRoot = On(root); c.PeekFind = On(pf); c.NewOnDesk = On(nd); c.Theme = Val(theme);
                 c.Private = On(priv); c.Mask = (On(m1) ? 1 : 0) | (On(m2) ? 2 : 0) | (On(m4) ? 4 : 0); c.Reveal = Val(rev); c.NoCapture = On(cap);
                 c.KeyHide = k1.Text; c.KeyPeek = k2.Text; c.KeyNext = k3.Text; c.KeyPrev = k4.Text;
-                if (On(auto) != App.Autorun()) App.ToggleAutorun();
                 app.ApplySettings(); app.Save();
                 foreach (ZoneWindow w in app.Shelves) w.Fill();
                 err.Text = app.KeyErrors;
                 if (app.KeyErrors == "") Close();
             };
-            p.Children.Add(ok);
+            DockPanel.SetDock(ok, Dock.Right); line.Children.Add(ok); line.Children.Add(err);
         }
 
         static bool On(CheckBox b) { return b.IsChecked == true; }
