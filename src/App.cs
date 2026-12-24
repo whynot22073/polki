@@ -21,9 +21,6 @@ namespace Polki
     {
         public App() { undo = new UndoLog(this); saver.Tick += delegate { SaveNow(); }; }
 
-        static string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        // Здесь Windows отмечает программы, которые отключили в диспетчере задач
-        static string OffKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
         static readonly string[][] Cats =
         {
             new[] { "apps", "Программы", "1" }, new[] { "games", "Игры", "3" }, new[] { "folders", "Папки", "5" },
@@ -64,7 +61,7 @@ namespace Polki
         public static void Start(string[] argv)
         {
             var args = argv.ToList();
-            bool guarded = args.Remove("--guarded");
+            bool guarded = args.Remove("--guarded"), auto = args.Remove("--auto");
             string data = null;
             dataDir = Path.GetDirectoryName(Exe);
             int d = args.IndexOf("--data");
@@ -79,11 +76,12 @@ namespace Polki
             pipeName = "Polki." + System.Diagnostics.Process.GetCurrentProcess().SessionId + "." + Environment.UserName + own;
             using (var mutex = new Mutex(true, "Polki.SingleInstance" + own, out first))
             {
-                if (!first) { Send(cmd); return; }
+                if (!first) { if (!auto) Send(cmd); return; } // автозагрузка сработала второй — уже открыто
+                if (auto) { if (data == null && !Autostart.Allowed()) return; Autostart.WaitDesktop(); }
                 if (cmd == "quit") return;
                 var app = new App { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 Guard.Begin(own, data, guarded);
-                if (data == null) MendAutorun(); else askAutorun = false;
+                if (data == null) ThreadPool.QueueUserWorkItem(delegate { Thread.Sleep(5000); Autostart.Mend(); }); else askAutorun = false;
                 // Код, нужный при запуске, готовится заранее на свободных ядрах
                 try { System.Runtime.ProfileOptimization.SetProfileRoot(dataDir); System.Runtime.ProfileOptimization.StartProfile("start.jit"); } catch (Exception ex) { Log(ex); }
                 AppDomain.CurrentDomain.UnhandledException += delegate(object s, UnhandledExceptionEventArgs e) { Log(e.ExceptionObject as Exception); };
@@ -91,6 +89,7 @@ namespace Polki
                 app.Startup += delegate
                 {
                     app.Init(layout);
+                    if (auto) { app.Cfg.LastAuto = Autostart.Report(); app.Save(); }
                     new Thread(app.Listen) { IsBackground = true }.Start();
                     if (args.Count > 0) app.Command(cmd);
                     if (guarded) After(1500, delegate { app.Toast("Полки закрылись из-за сбоя и открылись снова"); });
@@ -429,7 +428,7 @@ namespace Polki
             Microsoft.Win32.SystemEvents.UserPreferenceChanged += delegate(object s, Microsoft.Win32.UserPreferenceChangedEventArgs e)
             {
                 if (e.Category == Microsoft.Win32.UserPreferenceCategory.Desktop)
-                    Dispatcher.BeginInvoke(new Action(delegate { foreach (var w in Shelves) if (w.Z.Color == -2 || w.Z.Matte) w.Look(); }));
+                    Dispatcher.BeginInvoke(new Action(delegate { if (surface != null) surface.Fit(); foreach (var w in Shelves) if (w.Z.Color == -2 || w.Z.Matte) w.Look(); })); // сменились обои или место панели задач
                 else if (e.Category == Microsoft.Win32.UserPreferenceCategory.General && Cfg.Theme == "auto")
                     Dispatcher.BeginInvoke(new Action(delegate { foreach (var w in Shelves) { w.Look(); w.Fill(); } }));
             };
@@ -465,8 +464,8 @@ namespace Polki
                     "Полки", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) { Layout(); Cfg.HideIcons = true; }
                 else NewZone(null);
                 Save();
-                if (askAutorun && !Autorun() && MessageBox.Show("Открывать «Полки» вместе с Windows?\n\nИзменить это можно в настройках: значок у часов, правая кнопка, «Настройки…».",
-                    "Полки", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) ToggleAutorun();
+                if (askAutorun && !Autostart.On() && MessageBox.Show("Открывать «Полки» вместе с Windows?\n\nИзменить это можно в настройках: значок у часов, правая кнопка, «Настройки…».",
+                    "Полки", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) Autostart.Set(true);
             }
             else SyncDesktop();
             ApplySettings();
@@ -1186,39 +1185,6 @@ namespace Polki
             if (act != null) i.Click += delegate { Dispatcher.BeginInvoke(act); };
             to.Add(i);
             return i;
-        }
-
-        public static bool Autorun()
-        {
-            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey)) if (k == null || k.GetValue("Polki") == null) return false;
-            using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(OffKey))
-            {
-                var off = k == null ? null : k.GetValue("Polki") as byte[];
-                return off == null || off.Length == 0 || (off[0] & 1) == 0; // нечётное — отключено
-            }
-        }
-
-        // Папку с программой перенесли: запись указывает на место, где её больше нет
-        static void MendAutorun()
-        {
-            try
-            {
-                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey, true))
-                {
-                    string was = k == null ? null : k.GetValue("Polki") as string;
-                    if (was != null && !File.Exists(was.Trim('"'))) k.SetValue("Polki", "\"" + Exe + "\"");
-                }
-            }
-            catch (Exception ex) { Log(ex); }
-        }
-
-        public static void ToggleAutorun()
-        {
-            bool on = Autorun();
-            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey))
-                if (on) k.DeleteValue("Polki", false); else k.SetValue("Polki", "\"" + Exe + "\"");
-            if (!on)
-                using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(OffKey, true)) if (k != null) k.DeleteValue("Polki", false); // снова разрешаем
         }
 
         void Quit()

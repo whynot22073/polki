@@ -38,6 +38,10 @@ namespace Polki
             SetProcessWorkingSetSize(System.Diagnostics.Process.GetCurrentProcess().Handle, (IntPtr)(-1), (IntPtr)(-1));
         }
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool SetProp(IntPtr h, string name, IntPtr v);
+        // Метка для панели задач: это окно не полноэкранная программа, уступать ему место не нужно
+        public static void NotFullscreen(IntPtr h) { SetProp(h, "NonRudeHWND", (IntPtr)1); }
+
         static BitmapSource wallSmall;
         public static BitmapSource Wallpaper() { WallpaperColor(); return wallSmall; }
 
@@ -303,7 +307,26 @@ namespace Polki
             };
         }
 
-        public void Fit() { Bounds = WF.SystemInformation.VirtualScreen; }
+        // Только рабочая область, без панели задач. Окно размером ровно с экран Windows считает полноэкранной программой
+        // и убирает панель под него: панель видно, а щелчки достаются этому окну
+        public void Fit() { Fit(WF.Screen.AllScreens.Select(s => Tuple.Create(s.Bounds, s.WorkingArea)).ToArray()); }
+
+        public void Fit(Tuple<System.Drawing.Rectangle, System.Drawing.Rectangle>[] screens)
+        {
+            var parts = new List<System.Drawing.Rectangle>();
+            foreach (var s in screens)
+            {
+                System.Drawing.Rectangle w = s.Item2;
+                if (w == s.Item1) w.Height--; // панель скрывается сама: рабочая область равна экрану
+                parts.Add(w);
+            }
+            System.Drawing.Rectangle all = parts.Aggregate(System.Drawing.Rectangle.Union);
+            var shape = new System.Drawing.Region(System.Drawing.Rectangle.Empty);
+            foreach (System.Drawing.Rectangle w in parts) shape.Union(new System.Drawing.Rectangle(w.X - all.X, w.Y - all.Y, w.Width, w.Height));
+            System.Drawing.Region old = Region;
+            Bounds = all; Region = shape;
+            if (old != null) old.Dispose();
+        }
 
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override WF.CreateParams CreateParams { get { WF.CreateParams p = base.CreateParams; p.ExStyle |= 0x08000080; return p; } }
@@ -313,6 +336,7 @@ namespace Polki
             base.OnHandleCreated(e);
             IntPtr progman = Native.FindWindow("Progman", null);
             if (progman != IntPtr.Zero) Native.SetLong(Handle, -8, progman);
+            Native2.NotFullscreen(Handle);
             Sink();
         }
 
@@ -865,14 +889,15 @@ namespace Polki
 
             Head("Общее");
             var hide = Check("Скрывать обычные значки, пока программа работает", c.HideIcons);
-            var auto = Check("Запускать вместе с Windows (включается сразу)", App.Autorun());
+            var auto = Check("Запускать вместе с Windows (включается сразу)", Autostart.On());
             auto.Click += delegate
             {
-                try { if (On(auto) != App.Autorun()) App.ToggleAutorun(); } catch (Exception ex) { App.Log(ex); }
-                if (On(auto) == App.Autorun()) return;
-                auto.IsChecked = App.Autorun();
+                try { if (On(auto) != Autostart.On()) Autostart.Set(On(auto)); } catch (Exception ex) { App.Log(ex); }
+                if (On(auto) == Autostart.On()) return;
+                auto.IsChecked = Autostart.On();
                 MessageBox.Show(this, "Windows не дала изменить автозапуск. Возможно, его защищает антивирус.", "Полки");
             };
+            p.Children.Add(new TextBlock { Text = c.LastAuto == "" ? "Сама при входе ещё не открывалась" : "Последний раз открылась сама " + c.LastAuto, TextWrapping = TextWrapping.Wrap, FontSize = 11.5, Opacity = 0.65, Margin = new Thickness(20, -3, 0, 7) });
             var one = Check("Открывать одним щелчком", c.SingleClick);
             var quick = Check("Двойной щелчок по пустому рабочему столу прячет всё", c.QuickHide);
             var draw = Check("Alt + протяжка рисует полку, Ctrl + Alt + протяжка выделяет несколько", c.DrawZones);

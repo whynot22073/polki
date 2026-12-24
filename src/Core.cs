@@ -13,8 +13,8 @@ using System.Windows.Media.Imaging;
 
 [assembly: System.Reflection.AssemblyTitle("Полки")]
 [assembly: System.Reflection.AssemblyProduct("Полки")]
-[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
 [assembly: System.Reflection.AssemblyDescription("Органайзер рабочего стола")]
 
 namespace Polki
@@ -84,6 +84,7 @@ namespace Polki
         public int Mask = 3;             // что прячет приватный режим: 1 подписи, 2 значки, 4 названия полок
         public string Reveal = "hover";  // когда показывать: hover desktop never
         public int Page = 1, Pages = 1;
+        public string LastAuto = "";     // когда программу в последний раз открыла сама Windows
         public string KeyHide = "Ctrl+Alt+D", KeyPeek = "Ctrl+Alt+Space", KeyNext = "Ctrl+Alt+PageDown", KeyPrev = "Ctrl+Alt+PageUp";
         public List<string> Ignored = new List<string>();
         public List<Rule> Rules = new List<Rule>();

@@ -238,6 +238,7 @@ namespace Polki
             IntPtr progman = Native.FindWindow("Progman", null);
             if (progman != IntPtr.Zero) Native.SetLong(handle, -8, progman); // остаёмся видимыми при Win+D
             HwndSource.FromHwnd(handle).AddHook(Hook);
+            Native2.NotFullscreen(handle);
             Layer(); Native2.Capture(handle, !app.Cfg.NoCapture);
         }
 
